@@ -1,0 +1,143 @@
+"""Read text-based PDF invoices into CSV and flag the ones whose numbers do not add up.
+
+Uses pypdf (BSD licence). Scanned invoices (images) are not read: they are flagged.
+"""
+import argparse
+import csv
+import re
+from decimal import Decimal
+from pathlib import Path
+
+from pypdf import PdfReader
+
+MONEY = r"-?[\d,]+\.\d{2}"
+LINE = re.compile(rf"^(?P<description>.+?)\s+(?P<qty>\d+)\s+(?P<unit_price>{MONEY})\s+(?P<amount>{MONEY})$")
+FIELDS = {
+    "invoice_no": re.compile(r"^Invoice\s*(?:No\.?|Number|#)\s*:?\s*(\S+)", re.I),
+    "date": re.compile(r"^(?:Invoice )?Date\s*:?\s*(\d{4}-\d{2}-\d{2})", re.I),
+    "subtotal": re.compile(rf"^Sub\s*total\s*:?\s*({MONEY})", re.I),
+    "tax": re.compile(rf"^(?:Tax|VAT|GST)\b.*?({MONEY})$", re.I),
+    "total": re.compile(rf"^(?:Grand )?Total(?: due)?\s*:?\s*({MONEY})", re.I),
+}
+INVOICE_COLUMNS = [*FIELDS, "file", "status", "problems"]
+LINE_COLUMNS = ["file", "invoice_no", "description", "qty", "unit_price", "amount"]
+
+
+def money(text):
+    return Decimal(text.replace(",", ""))
+
+
+def parse(text):
+    """Return (header fields, line items) found in the text of one invoice."""
+    header, lines = {}, []
+    for raw in text.splitlines():
+        row = " ".join(raw.split())
+        for name, pattern in FIELDS.items():
+            match = pattern.match(row)
+            if match:
+                header[name] = match.group(1)
+                break
+        else:
+            match = LINE.match(row)
+            if match:
+                lines.append(match.groupdict())
+    return header, lines
+
+
+def check(header, lines):
+    """List every reason a person should look at this invoice."""
+    problems = [f"missing {name}" for name in FIELDS if name not in header]
+    if not lines:
+        problems.append("no line items")
+    for number, line in enumerate(lines, 1):
+        if int(line["qty"]) * money(line["unit_price"]) != money(line["amount"]):
+            problems.append(f"line {number}: qty x price differs from amount")
+    if lines and "subtotal" in header:
+        if sum(money(line["amount"]) for line in lines) != money(header["subtotal"]):
+            problems.append("lines do not add up to subtotal")
+    if {"subtotal", "tax", "total"} <= header.keys():
+        if money(header["subtotal"]) + money(header["tax"]) != money(header["total"]):
+            problems.append("subtotal + tax differs from total")
+    return problems
+
+
+def read_text(path):
+    reader = PdfReader(path)
+    return "\n".join(page.extract_text(extraction_mode="layout") or "" for page in reader.pages)
+
+
+def process(path):
+    try:
+        text = read_text(path)
+    except Exception as error:  # one bad file must not stop the batch
+        header, lines, problems = {}, [], [f"cannot open PDF ({type(error).__name__})"]
+    else:
+        if text.strip():
+            header, lines = parse(text)
+            problems = check(header, lines)
+        else:
+            header, lines, problems = {}, [], ["no text layer (scanned?), needs OCR"]
+    invoice = {
+        **header,
+        "file": path.name,
+        "status": "REVIEW" if problems else "OK",
+        "problems": "; ".join(problems),
+    }
+    items = [{**line, "file": path.name, "invoice_no": header.get("invoice_no", "")} for line in lines]
+    return invoice, items
+
+
+def flag_duplicates(invoices):
+    """Mark files that share an invoice number, so nobody pays the same bill twice."""
+    files = {}
+    for invoice in invoices:
+        if invoice.get("invoice_no"):
+            files.setdefault(invoice["invoice_no"], []).append(invoice["file"])
+    for invoice in invoices:
+        others = [name for name in files.get(invoice.get("invoice_no"), []) if name != invoice["file"]]
+        if others:
+            note = f"same invoice number as {', '.join(others)}"
+            invoice["problems"] = "; ".join(filter(None, [invoice["problems"], note]))
+            invoice["status"] = "REVIEW"
+
+
+def safe(value):
+    """Stop spreadsheet apps from running PDF text as a formula."""
+    text = str(value)
+    if text.startswith(("=", "+", "@", "\t")) or (text.startswith("-") and not re.fullmatch(MONEY, text)):
+        return "'" + text
+    return text
+
+
+def write_csv(path, columns, rows):
+    with path.open("w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.DictWriter(handle, columns)
+        writer.writeheader()
+        writer.writerows({key: safe(row.get(key, "")) for key in columns} for row in rows)
+
+
+def run(folder, output):
+    invoices, items = [], []
+    for path in sorted(folder.glob("*.pdf")):
+        invoice, lines = process(path)
+        invoices.append(invoice)
+        items.extend(lines)
+    flag_duplicates(invoices)
+    output.mkdir(parents=True, exist_ok=True)
+    write_csv(output / "invoices.csv", INVOICE_COLUMNS, invoices)
+    write_csv(output / "line_items.csv", LINE_COLUMNS, items)
+    return invoices, items
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("folder", type=Path)
+    cli.add_argument("--out", type=Path, default=Path("output"))
+    args = cli.parse_args()
+    invoices, items = run(args.folder, args.out)
+    review = sum(invoice["status"] == "REVIEW" for invoice in invoices)
+    print(f"{len(invoices)} invoices, {len(items)} lines, {review} to review -> {args.out}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,5 @@
+﻿invoice_no,date,subtotal,tax,total,file,status,problems
+INV-001,2026-12-01,82.00,8.20,90.20,a_good.pdf,OK,
+INV-002,2026-12-01,82.00,8.20,99.20,b_wrong_total.pdf,REVIEW,subtotal + tax differs from total
+,,,,,c_scanned.pdf,REVIEW,"no text layer (scanned?), needs OCR"
+,,,,,d_broken.pdf,REVIEW,cannot open PDF (PdfStreamError)

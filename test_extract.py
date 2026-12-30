@@ -1,0 +1,48 @@
+import csv
+
+from extract import check, parse, run, safe
+from make_samples import invoice, make
+
+
+def test_batch_flags_the_right_files(tmp_path):
+    make(tmp_path / "in")
+    invoices, items = run(tmp_path / "in", tmp_path / "out")
+    status = {row["file"]: (row["status"], row["problems"]) for row in invoices}
+    assert status["a_good.pdf"] == ("OK", "")
+    assert status["b_wrong_total.pdf"] == ("REVIEW", "subtotal + tax differs from total")
+    assert "needs OCR" in status["c_scanned.pdf"][1]
+    assert "cannot open PDF" in status["d_broken.pdf"][1]
+    assert len(items) == 4
+    with (tmp_path / "out" / "invoices.csv").open(encoding="utf-8-sig") as handle:
+        first = next(csv.DictReader(handle))
+    assert (first["invoice_no"], first["total"]) == ("INV-001", "90.20")
+
+
+def test_thousands_and_bad_line(tmp_path):
+    invoice(tmp_path / "x.pdf", "INV-9", items=[("Server rack 42U", 2, "1,500.00", "2,900.00")],
+            subtotal="2,900.00", tax="0.00", total="2,900.00")
+    invoices, items = run(tmp_path, tmp_path / "out")
+    assert items[0]["description"] == "Server rack 42U"
+    assert invoices[0]["problems"] == "line 1: qty x price differs from amount"
+
+
+def test_same_invoice_number_twice_is_flagged(tmp_path):
+    for name in ("first.pdf", "copy.pdf"):
+        invoice(tmp_path / name, "INV-7", items=[("Cable", 1, "5.00", "5.00")],
+                subtotal="5.00", tax="0.00", total="5.00")
+    invoices, _ = run(tmp_path, tmp_path / "out")
+    assert [(row["file"], row["status"], row["problems"]) for row in invoices] == [
+        ("copy.pdf", "REVIEW", "same invoice number as first.pdf"),
+        ("first.pdf", "REVIEW", "same invoice number as copy.pdf"),
+    ]
+
+
+def test_missing_fields_are_reported():
+    header, lines = parse("Invoice No: 5")
+    assert "missing total" in check(header, lines)
+    assert "no line items" in check(header, lines)
+
+
+def test_formula_text_is_neutralised():
+    assert safe("=HYPERLINK(1)") == "'=HYPERLINK(1)"
+    assert safe("-12.00") == "-12.00"

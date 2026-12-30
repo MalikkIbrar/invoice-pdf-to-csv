@@ -1,0 +1,5 @@
+﻿file,invoice_no,description,qty,unit_price,amount
+a_good.pdf,INV-001,Blue widget,4,12.50,50.00
+a_good.pdf,INV-001,Steel bracket,10,3.20,32.00
+b_wrong_total.pdf,INV-002,Blue widget,4,12.50,50.00
+b_wrong_total.pdf,INV-002,Steel bracket,10,3.20,32.00

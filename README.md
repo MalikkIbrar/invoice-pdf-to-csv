@@ -1,0 +1,27 @@
+# Invoice PDF to CSV, with arithmetic checks
+
+Demo on fictional invoices. Not client work.
+
+![Result table: which invoices passed and why others need review](docs/result.png)
+
+Reads every PDF in a folder and writes `invoices.csv` and `line_items.csv`. An invoice is marked `REVIEW`, with the reason, when:
+
+- a field is missing (number, date, subtotal, tax, total)
+- quantity x price differs from the line amount
+- the lines do not add up to the subtotal, or subtotal + tax differs from the total
+- the PDF has no text layer (scanned) or cannot be opened
+- two files carry the same invoice number (possible double payment; suppliers are not told apart)
+
+```
+pip install -r requirements.txt
+python make_samples.py
+python extract.py samples --out output
+python -m pytest
+```
+
+## Limits
+
+- Text-based PDFs only. No OCR: scanned invoices are flagged, not read.
+- Tested only on the single layout made by `make_samples.py`. Another supplier's layout needs its own patterns.
+- Dates must be `YYYY-MM-DD`, amounts need two decimals with `.` as the decimal mark.
+- No currency handling.
