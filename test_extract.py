@@ -46,3 +46,10 @@ def test_missing_fields_are_reported():
 def test_formula_text_is_neutralised():
     assert safe("=HYPERLINK(1)") == "'=HYPERLINK(1)"
     assert safe("-12.00") == "-12.00"
+
+
+def test_other_number_formats_are_not_cut_short():
+    header, _ = parse("Subtotal: 1.234,50\nTotal: 1.234,50")
+    assert header == {}
+    assert parse("Total: 90.2050")[0] == {}
+    assert parse("Total: 1,234.50")[0] == {"total": "1,234.50"}

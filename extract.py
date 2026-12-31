@@ -10,7 +10,8 @@ from pathlib import Path
 
 from pypdf import PdfReader
 
-MONEY = r"-?[\d,]+\.\d{2}"
+# The lookahead stops "1.234,50" from being read as 1.23: an unknown format is left missing.
+MONEY = r"-?[\d,]+\.\d{2}(?![.,]?\d)"
 LINE = re.compile(rf"^(?P<description>.+?)\s+(?P<qty>\d+)\s+(?P<unit_price>{MONEY})\s+(?P<amount>{MONEY})$")
 FIELDS = {
     "invoice_no": re.compile(r"^Invoice\s*(?:No\.?|Number|#)\s*:?\s*(\S+)", re.I),

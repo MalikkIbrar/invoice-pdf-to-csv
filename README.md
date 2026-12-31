@@ -23,5 +23,5 @@ python -m pytest
 
 - Text-based PDFs only. No OCR: scanned invoices are flagged, not read.
 - Tested only on the single layout made by `make_samples.py`. Another supplier's layout needs its own patterns.
-- Dates must be `YYYY-MM-DD`, amounts need two decimals with `.` as the decimal mark.
+- Dates must be `YYYY-MM-DD`, amounts need two decimals with `.` as the decimal mark. Amounts written another way (such as `1.234,50`) are not read: the invoice is marked `REVIEW`.
 - No currency handling.
