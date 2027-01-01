@@ -24,5 +24,6 @@ python -m pytest
 - Text-based PDFs only. No OCR: scanned invoices are flagged, not read.
 - Tested only on the single layout made by `make_samples.py`. Another supplier's layout needs its own patterns.
 - Dates are read as `YYYY-MM-DD` or with an English month name (`1 December 2026`, `Dec 1, 2026`) and written as `YYYY-MM-DD`. Number-only forms such as `01/02/2026` are not read, because day and month can be confused.
+- Quantities may have up to three decimals (`1.5` hours); the line amount is compared after rounding to cents.
 - Amounts need two decimals with `.` as the decimal mark. Amounts written another way (such as `1.234,50`) are not read: the invoice is marked `REVIEW`.
 - `$`, `£`, `€` and the codes `USD`, `GBP`, `EUR` next to an amount are read and listed in a `currency` column; a file that mixes two currencies is marked `REVIEW`. No conversion, and other currencies (such as `PKR`) are not read.

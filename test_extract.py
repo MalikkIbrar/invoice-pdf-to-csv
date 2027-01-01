@@ -102,3 +102,9 @@ def test_shipping_is_added_before_the_total_check():
         assert not any("total" in p and "differs" in p for p in check(header, lines)), line
     header, lines = parse(rows.format("Shipping: 5.00", "109.00"))
     assert "subtotal + shipping + tax differs from total" in check(header, lines)
+
+
+def test_decimal_quantities_are_read_and_rounded_to_cents():
+    header, lines = parse("Consulting 1.5 80.00 120.00\nCopper wire 0.333 10.00 3.33\nLabour 2.5 10.00 20.00")
+    assert [line["qty"] for line in lines] == ["1.5", "0.333", "2.5"]
+    assert [p for p in check(header, lines) if p.startswith("line ")] == ["line 3: qty x price differs from amount"]

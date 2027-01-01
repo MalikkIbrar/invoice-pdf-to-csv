@@ -6,7 +6,7 @@ import argparse
 import csv
 import re
 from datetime import datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from pypdf import PdfReader
@@ -21,7 +21,7 @@ CURRENCY = re.compile(
 TOKEN = re.compile(r"[$£€]|USD|GBP|EUR")
 # A sign and its code are the same money, so "$5.00 USD" is not a mix.
 SAME = {"$": "USD", "£": "GBP", "€": "EUR"}
-LINE = re.compile(rf"^(?P<description>.+?)\s+(?P<qty>\d+)\s+(?P<unit_price>{MONEY})\s+(?P<amount>{MONEY})$")
+LINE = re.compile(rf"^(?P<description>.+?)\s+(?P<qty>\d+(?:\.\d{{1,3}})?)\s+(?P<unit_price>{MONEY})\s+(?P<amount>{MONEY})$")
 # A month name cannot be mistaken for a day, so these are safe to convert. 01/02/2026 is not.
 DATE = r"\d{4}-\d{2}-\d{2}|\d{1,2} [A-Za-z]{3,9},? \d{4}|[A-Za-z]{3,9} \d{1,2},? \d{4}"
 DATE_FORMATS = ("%Y-%m-%d", "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y")
@@ -82,7 +82,8 @@ def check(header, lines):
     if not lines:
         problems.append("no line items")
     for number, line in enumerate(lines, 1):
-        if int(line["qty"]) * money(line["unit_price"]) != money(line["amount"]):
+        product = Decimal(line["qty"]) * money(line["unit_price"])  # qty can be 1.5 (hours, kg)
+        if product.quantize(Decimal("0.01"), ROUND_HALF_UP) != money(line["amount"]):
             problems.append(f"line {number}: qty x price differs from amount")
     if lines and "subtotal" in header:
         if sum(money(line["amount"]) for line in lines) != money(header["subtotal"]):
