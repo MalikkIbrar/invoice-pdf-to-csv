@@ -5,6 +5,7 @@ Uses pypdf (BSD licence). Scanned invoices (images) are not read: they are flagg
 import argparse
 import csv
 import re
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -12,15 +13,26 @@ from pypdf import PdfReader
 
 # The lookahead stops "1.234,50" from being read as 1.23: an unknown format is left missing.
 MONEY = r"-?[\d,]+\.\d{2}(?![.,]?\d)"
+# A currency sign or code next to an amount: "$1,200.00", "USD 5.00", "5.00 EUR".
+CURRENCY = re.compile(
+    r"(?:(?:[$£€]|\b(?:USD|GBP|EUR)\b) ?){1,2}(?=-?[\d,]+\.\d{2})"
+    r"|(?<=\d\.\d{2}) ?(?:USD|GBP|EUR)\b"
+)
+TOKEN = re.compile(r"[$£€]|USD|GBP|EUR")
+# A sign and its code are the same money, so "$5.00 USD" is not a mix.
+SAME = {"$": "USD", "£": "GBP", "€": "EUR"}
 LINE = re.compile(rf"^(?P<description>.+?)\s+(?P<qty>\d+)\s+(?P<unit_price>{MONEY})\s+(?P<amount>{MONEY})$")
+# A month name cannot be mistaken for a day, so these are safe to convert. 01/02/2026 is not.
+DATE = r"\d{4}-\d{2}-\d{2}|\d{1,2} [A-Za-z]{3,9},? \d{4}|[A-Za-z]{3,9} \d{1,2},? \d{4}"
+DATE_FORMATS = ("%Y-%m-%d", "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y")
 FIELDS = {
     "invoice_no": re.compile(r"^Invoice\s*(?:No\.?|Number|#)\s*:?\s*(\S+)", re.I),
-    "date": re.compile(r"^(?:Invoice )?Date\s*:?\s*(\d{4}-\d{2}-\d{2})", re.I),
+    "date": re.compile(rf"^(?:Invoice )?Date\s*:?\s*({DATE})", re.I),
     "subtotal": re.compile(rf"^Sub\s*total\s*:?\s*({MONEY})", re.I),
     "tax": re.compile(rf"^(?:Tax|VAT|GST)\b.*?({MONEY})$", re.I),
     "total": re.compile(rf"^(?:Grand )?Total(?: due)?\s*:?\s*({MONEY})", re.I),
 }
-INVOICE_COLUMNS = [*FIELDS, "file", "status", "problems"]
+INVOICE_COLUMNS = [*FIELDS, "currency", "file", "status", "problems"]
 LINE_COLUMNS = ["file", "invoice_no", "description", "qty", "unit_price", "amount"]
 
 
@@ -28,15 +40,27 @@ def money(text):
     return Decimal(text.replace(",", ""))
 
 
+def iso_date(text):
+    """Return the date as YYYY-MM-DD, or None when it is not a real date."""
+    for pattern in DATE_FORMATS:
+        try:
+            return datetime.strptime(text.replace(",", ""), pattern).date().isoformat()
+        except ValueError:
+            pass
+    return None
+
+
 def parse(text):
     """Return (header fields, line items) found in the text of one invoice."""
     header, lines = {}, []
     for raw in text.splitlines():
-        row = " ".join(raw.split())
+        row = CURRENCY.sub("", " ".join(raw.split()))
         for name, pattern in FIELDS.items():
             match = pattern.match(row)
             if match:
-                header[name] = match.group(1)
+                value = iso_date(match.group(1)) if name == "date" else match.group(1)
+                if value is not None:  # an impossible date stays missing
+                    header[name] = value
                 break
         else:
             match = LINE.match(row)
@@ -76,6 +100,10 @@ def process(path):
         if text.strip():
             header, lines = parse(text)
             problems = check(header, lines)
+            signs = sorted({token for match in CURRENCY.findall(text) for token in TOKEN.findall(match)})
+            header["currency"] = " ".join(signs)
+            if len({SAME.get(sign, sign) for sign in signs}) > 1:
+                problems.append("more than one currency")
         else:
             header, lines, problems = {}, [], ["no text layer (scanned?), needs OCR"]
     invoice = {

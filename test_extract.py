@@ -53,3 +53,32 @@ def test_other_number_formats_are_not_cut_short():
     assert header == {}
     assert parse("Total: 90.2050")[0] == {}
     assert parse("Total: 1,234.50")[0] == {"total": "1,234.50"}
+
+
+def test_currency_signs_are_read(tmp_path):
+    invoice(tmp_path / "a.pdf", "INV-1", items=[("Cable", 2, "$5.00", "$10.00")],
+            subtotal="$10.00", tax="$0.00", total="$10.00")
+    invoice(tmp_path / "b.pdf", "INV-2", items=[("Cable", 1, "£5.00", "£5.00")],
+            subtotal="£5.00", tax="£0.00", total="€5.00")
+    invoices, items = run(tmp_path, tmp_path / "out")
+    assert (invoices[0]["status"], invoices[0]["currency"], invoices[0]["total"]) == ("OK", "$", "10.00")
+    assert items[0]["amount"] == "10.00"
+    assert invoices[1]["problems"] == "more than one currency"
+
+
+def test_currency_codes_are_read(tmp_path):
+    invoice(tmp_path / "a.pdf", "INV-1", items=[("Cable", 2, "USD 5.00", "10.00 USD")],
+            subtotal="USD $10.00", tax="0.00 USD", total="$10.00 USD")
+    invoice(tmp_path / "b.pdf", "INV-2", items=[("Cable", 1, "5.00", "5.00")],
+            subtotal="5.00 GBP", tax="0.00", total="EUR 5.00")
+    invoices, items = run(tmp_path, tmp_path / "out")
+    assert (invoices[0]["status"], invoices[0]["currency"], invoices[0]["total"]) == ("OK", "$ USD", "10.00")
+    assert (items[0]["unit_price"], items[0]["amount"]) == ("5.00", "10.00")
+    assert invoices[1]["problems"] == "more than one currency"
+
+
+def test_dates_with_month_names():
+    for text in ("1 December 2026", "December 1, 2026", "01 Dec 2026", "Dec 1 2026", "2026-12-01"):
+        assert parse(f"Date: {text}")[0]["date"] == "2026-12-01", text
+    for text in ("31 February 2026", "01/02/2026", "5 Items 2026"):
+        assert "date" not in parse(f"Date: {text}")[0], text
