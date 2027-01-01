@@ -82,3 +82,23 @@ def test_dates_with_month_names():
         assert parse(f"Date: {text}")[0]["date"] == "2026-12-01", text
     for text in ("31 February 2026", "01/02/2026", "5 Items 2026"):
         assert "date" not in parse(f"Date: {text}")[0], text
+
+
+def test_discount_is_taken_off_before_the_total_check():
+    rows = "Subtotal: 100.00\n{}\nTax: 9.00\nTotal: {}"
+    for line in ("Discount: -10.00", "Discount (10%): 10.00", "Discount: -$10.00"):
+        header, lines = parse(rows.format(line, "99.00"))
+        assert lines == [], line
+        assert "subtotal - discount + tax differs from total" not in check(header, lines), line
+    header, lines = parse(rows.format("Discount: 10.00", "109.00"))
+    assert "subtotal - discount + tax differs from total" in check(header, lines)
+
+
+def test_shipping_is_added_before_the_total_check():
+    rows = "Subtotal: 100.00\n{}\nTax: 9.00\nTotal: {}"
+    for line in ("Shipping: 5.00", "Shipping & Handling $5.00", "Delivery fee: 5.00", "Freight 5.00"):
+        header, lines = parse(rows.format(line, "114.00"))
+        assert header["shipping"] == "5.00" and lines == [], line
+        assert not any("total" in p and "differs" in p for p in check(header, lines)), line
+    header, lines = parse(rows.format("Shipping: 5.00", "109.00"))
+    assert "subtotal + shipping + tax differs from total" in check(header, lines)

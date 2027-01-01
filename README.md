@@ -8,7 +8,7 @@ Reads every PDF in a folder and writes `invoices.csv` and `line_items.csv`. An i
 
 - a field is missing (number, date, subtotal, tax, total)
 - quantity x price differs from the line amount
-- the lines do not add up to the subtotal, or subtotal + tax differs from the total
+- the lines do not add up to the subtotal, or subtotal + tax (minus a `Discount` line and plus a `Shipping`, `Freight` or `Delivery` charge line, if present) differs from the total
 - the PDF has no text layer (scanned) or cannot be opened
 - two files carry the same invoice number (possible double payment; suppliers are not told apart)
 

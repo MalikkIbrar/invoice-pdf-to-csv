@@ -32,7 +32,11 @@ FIELDS = {
     "tax": re.compile(rf"^(?:Tax|VAT|GST)\b.*?({MONEY})$", re.I),
     "total": re.compile(rf"^(?:Grand )?Total(?: due)?\s*:?\s*({MONEY})", re.I),
 }
-INVOICE_COLUMNS = [*FIELDS, "currency", "file", "status", "problems"]
+# Not every invoice has one, so it is never reported as missing. "-5.00" and "5.00" both mean money off.
+DISCOUNT = re.compile(rf"^Discount\s*(?:\([^)]*\))?\s*:?\s*({MONEY})$", re.I)
+# Optional too. Only a plain charge line counts: "Shipping 12.00", not a shipping address.
+SHIPPING = re.compile(rf"^(?:Shipping|Freight|Delivery)(?: (?:fee|charge|cost)s?| (?:&|and) handling)?\s*:?\s*({MONEY})$", re.I)
+INVOICE_COLUMNS = [*FIELDS, "discount", "shipping", "currency", "file", "status", "problems"]
 LINE_COLUMNS = ["file", "invoice_no", "description", "qty", "unit_price", "amount"]
 
 
@@ -63,8 +67,11 @@ def parse(text):
                     header[name] = value
                 break
         else:
-            match = LINE.match(row)
-            if match:
+            if discount := DISCOUNT.match(row):
+                header["discount"] = discount.group(1)
+            elif shipping := SHIPPING.match(row):
+                header["shipping"] = shipping.group(1)
+            elif match := LINE.match(row):
                 lines.append(match.groupdict())
     return header, lines
 
@@ -81,8 +88,11 @@ def check(header, lines):
         if sum(money(line["amount"]) for line in lines) != money(header["subtotal"]):
             problems.append("lines do not add up to subtotal")
     if {"subtotal", "tax", "total"} <= header.keys():
-        if money(header["subtotal"]) + money(header["tax"]) != money(header["total"]):
-            problems.append("subtotal + tax differs from total")
+        off = abs(money(header.get("discount", "0.00")))
+        extra = money(header.get("shipping", "0.00"))
+        if money(header["subtotal"]) - off + extra + money(header["tax"]) != money(header["total"]):
+            formula = "subtotal" + (" - discount" if off else "") + (" + shipping" if extra else "") + " + tax"
+            problems.append(f"{formula} differs from total")
     return problems
 
 
